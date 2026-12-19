@@ -2,7 +2,7 @@ import { Language, PageKey, ProjectStatus, UserRole } from '../types';
 
 export const TRANSLATIONS = {
   en: {
-    appTitle: 'BuildLedger PK',
+    appTitle: 'Stunweb Tech',
     appSubtitle: 'Construction Financial Control',
     currencyName: 'Pakistani Rupee (PKR)',
     auth: {
@@ -322,7 +322,7 @@ export const TRANSLATIONS = {
     },
   },
   ur: {
-    appTitle: 'بلڈ لیجر پاکستان',
+    appTitle: 'Stunweb Tech',
     appSubtitle: 'تعمیراتی مالیاتی کنٹرول سسٹم',
     currencyName: 'پاکستانی روپیہ (PKR)',
     auth: {
@@ -642,7 +642,7 @@ export const TRANSLATIONS = {
     },
   },
   ar: {
-    appTitle: 'BuildLedger PK',
+    appTitle: 'Stunweb Tech',
     appSubtitle: 'نظام الإدارة المالية للمقاولات',
     currencyName: 'العملة الافتراضية',
     auth: {

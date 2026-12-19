@@ -340,7 +340,7 @@ export const SuperAdminPage: React.FC = () => {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-sm font-bold sm:text-base">
-                  BuildLedger PK — SaaS Super Admin
+                  Stunweb Tech — SaaS Super Admin
                 </h1>
                 <Badge variant="warning">Cloud Control</Badge>
               </div>

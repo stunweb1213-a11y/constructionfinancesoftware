@@ -581,7 +581,7 @@ export const SettingsPage: React.FC = () => {
                     .replace(/(^-|-$)/g, '');
                   const datePart = new Date().toISOString().slice(0, 10);
                   const payload = {
-                    app: 'BuildLedger PK',
+                    app: 'Stunweb Tech',
                     version: 1,
                     exportedAt: new Date().toISOString(),
                     companyId: state.company.id,
@@ -594,7 +594,7 @@ export const SettingsPage: React.FC = () => {
                   const url = URL.createObjectURL(blob);
                   const a = document.createElement('a');
                   a.href = url;
-                  a.download = `buildledger-backup-${safeName || 'company'}-${datePart}.json`;
+                  a.download = `stunweb-tech-backup-${safeName || 'company'}-${datePart}.json`;
                   document.body.appendChild(a);
                   a.click();
                   document.body.removeChild(a);
@@ -630,7 +630,7 @@ export const SettingsPage: React.FC = () => {
                     const parsed = JSON.parse(text);
                     const ws: AppState = parsed?.workspace ? parsed.workspace : parsed;
                     if (!ws || !ws.company?.id || !Array.isArray(ws.projects)) {
-                      setBackupError('Invalid backup file. Please select a valid BuildLedger .json backup.');
+                      setBackupError('Invalid backup file. Please select a valid Stunweb Tech .json backup.');
                       return;
                     }
                     if (ws.company.id !== state.company.id) {
