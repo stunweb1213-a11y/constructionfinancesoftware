@@ -153,8 +153,16 @@ export function calculateUserGlobalCash(
       ensureProject(sp.projectId).spentSupplierPayments += sp.amount;
     });
 
+  const totalSpentSalaryPayments = (state.salaryPayments || [])
+    .filter((sp) => !sp.isDeleted && sp.paymentSource === 'USER_CASH' && sp.paidByUserId === userId)
+    .reduce((sum, sp) => sum + sp.amount, 0);
+
   const remainingCash =
-    totalAllocatedIn - totalTransferredOut - totalSpentExpenses - totalSpentSupplierPayments;
+    totalAllocatedIn -
+    totalTransferredOut -
+    totalSpentExpenses -
+    totalSpentSupplierPayments -
+    totalSpentSalaryPayments;
 
   const projectBreakdown = Array.from(breakdownMap.values())
     .filter(
@@ -173,6 +181,7 @@ export function calculateUserGlobalCash(
     totalTransferredOut,
     totalSpentExpenses,
     totalSpentSupplierPayments,
+    totalSpentSalaryPayments,
     remainingCash,
     projectBreakdown,
   };
@@ -373,8 +382,14 @@ export function calculateCompanyTotals(state: AppState, allowedProjectIds?: stri
     (sum, u) => sum + calculateUserGlobalCash(state, u.id).remainingCash,
     0
   );
+  // Salaries paid from USER_CASH are already deducted from totalGlobalUserCash;
+  // only COMPANY_CASH / legacy salaries are deducted from the company pool here.
+  const companyPaidSalaries = (state.salaryPayments || [])
+    .filter((sp) => !sp.isDeleted && sp.paymentSource !== 'USER_CASH')
+    .reduce((sum, sp) => sum + sp.amount, 0);
+  const companyPoolRemainingCash = totalPoolCash - companyPaidSalaries;
   const totalAvailableCash = includesAllProjects
-    ? totalPoolCash + totalGlobalUserCash - totalSalariesPaid
+    ? companyPoolRemainingCash + totalGlobalUserCash
     : summaries.reduce((s, x) => s + x.totalCashRemaining, 0);
   const totalProfitLoss = totalRecognizedRevenue - totalCompanyExpenses;
 
@@ -388,6 +403,7 @@ export function calculateCompanyTotals(state: AppState, allowedProjectIds?: stri
     totalSalariesPaid,
     totalCompanyExpenses,
     totalSupplierPayables,
+    companyPoolRemainingCash,
     totalAvailableCash,
     totalProfitLoss,
   };
@@ -586,6 +602,43 @@ export function validateSupplierPayment(
           errorMessage: `Insufficient cash held by user. Available: Rs. ${userCash.remainingCash.toLocaleString('en-IN')}`,
         };
       }
+    }
+  }
+
+  return { valid: true };
+}
+
+export function validateSalaryPayment(
+  state: AppState,
+  payload: {
+    amount: number;
+    paymentSource: 'USER_CASH' | 'COMPANY_CASH';
+    paidByUserId?: string;
+    allowNegativeCash?: boolean;
+  }
+): ValidationResult {
+  if (!Number.isFinite(payload.amount) || payload.amount <= 0) {
+    return { valid: false, errorMessage: 'Salary amount must be greater than zero.' };
+  }
+
+  if (payload.paymentSource === 'USER_CASH') {
+    if (!payload.paidByUserId) {
+      return { valid: false, errorMessage: 'Please select the user paying this salary.' };
+    }
+    const userSummary = calculateUserGlobalCash(state, payload.paidByUserId);
+    if (!payload.allowNegativeCash && payload.amount > userSummary.remainingCash) {
+      return {
+        valid: false,
+        errorMessage: `Insufficient user cash balance. Available: Rs. ${userSummary.remainingCash.toLocaleString('en-IN')}`,
+      };
+    }
+  } else {
+    const companyPoolAvailable = calculateCompanyTotals(state).companyPoolRemainingCash;
+    if (!payload.allowNegativeCash && payload.amount > companyPoolAvailable) {
+      return {
+        valid: false,
+        errorMessage: `Insufficient company pool cash. Available: Rs. ${companyPoolAvailable.toLocaleString('en-IN')}`,
+      };
     }
   }
 

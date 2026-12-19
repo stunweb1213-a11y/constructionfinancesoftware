@@ -74,6 +74,7 @@ export const CashManagementPage: React.FC = () => {
           ub.totalTransferredOut > 0 ||
           ub.totalSpentExpenses > 0 ||
           ub.totalSpentSupplierPayments > 0 ||
+          ub.totalSpentSalaryPayments > 0 ||
           ub.remainingCash !== 0
       );
   }, [state]);
@@ -189,6 +190,27 @@ export const CashManagementPage: React.FC = () => {
         }
       });
 
+    if (ledgerScope === 'all') {
+      (state.salaryPayments || [])
+        .filter((sp) => !sp.isDeleted && sp.paymentSource === 'USER_CASH' && sp.paidByUserId)
+        .forEach((sp) => {
+          if (!targetUsers || sp.paidByUserId === targetUsers) {
+            const emp = (state.employees || []).find((e) => e.id === sp.employeeId);
+            rows.push({
+              id: `sal-${sp.id}`,
+              txNumber: sp.txNumber,
+              date: sp.paymentDate,
+              projectId: '__COMPANY__',
+              userId: sp.paidByUserId!,
+              kind: 'OUT',
+              category: 'Salary Payment',
+              description: `Salary: ${emp?.fullName || 'Employee'} (${sp.salaryMonth})`,
+              amount: sp.amount,
+            });
+          }
+        });
+    }
+
     return rows.sort((a, b) => b.date.localeCompare(a.date));
   }, [state, projects, projectId, ledgerScope, selectedUserId]);
 
@@ -242,7 +264,9 @@ export const CashManagementPage: React.FC = () => {
       rows: userLedgerEntries.map((r) => [
         r.txNumber,
         formatDate(r.date, lang),
-        state.projects.find((p) => p.id === r.projectId)?.code || '',
+        r.projectId === '__COMPANY__'
+          ? 'COMPANY'
+          : state.projects.find((p) => p.id === r.projectId)?.code || '',
         state.users.find((u) => u.id === r.userId)?.fullName || '',
         r.kind,
         r.category,
@@ -337,7 +361,8 @@ export const CashManagementPage: React.FC = () => {
           </div>
         ) : (
           allUserBalances.map((ub) => {
-            const totalSpent = ub.totalSpentExpenses + ub.totalSpentSupplierPayments;
+            const totalSpent =
+              ub.totalSpentExpenses + ub.totalSpentSupplierPayments + ub.totalSpentSalaryPayments;
             const isSelected = selectedUserId === ub.userId;
             return (
               <div
@@ -371,7 +396,7 @@ export const CashManagementPage: React.FC = () => {
                       {formatPKR(totalSpent + ub.totalTransferredOut, { lang })}
                     </span>
                   </div>
-                  {ub.projectBreakdown.length > 0 && (
+                  {(ub.projectBreakdown.length > 0 || ub.totalSpentSalaryPayments > 0) && (
                     <div className="mt-1.5 space-y-0.5 rounded-md bg-slate-50 px-2 py-1.5 text-[11px]">
                       {ub.projectBreakdown.map((pb) => {
                         const projSpent = pb.spentExpenses + pb.spentSupplierPayments;
@@ -389,6 +414,17 @@ export const CashManagementPage: React.FC = () => {
                           </div>
                         );
                       })}
+                      {ub.totalSpentSalaryPayments > 0 && (
+                        <div className="flex items-center justify-between gap-2 text-amber-700">
+                          <span className="truncate font-medium">
+                            {lang === 'ur' ? 'تنخواہیں:' : 'Salaries:'}
+                          </span>
+                          <span className="shrink-0">
+                            {lang === 'ur' ? 'ادا شدہ ' : 'Paid '}
+                            {formatPKR(ub.totalSpentSalaryPayments, { lang })}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
                   <div className="flex justify-between border-t border-slate-100 pt-1.5">
@@ -470,8 +506,19 @@ export const CashManagementPage: React.FC = () => {
                       </td>
                       <td className="px-4 py-2.5 text-slate-700">{formatDate(row.date, lang)}</td>
                       <td className="px-4 py-2.5">
-                        <span className="font-semibold text-slate-800">{rowProj?.code}</span>
-                        <span className="block text-[11px] text-slate-400">{rowProj?.name}</span>
+                        {row.projectId === '__COMPANY__' ? (
+                          <>
+                            <span className="font-semibold text-amber-800">COMPANY</span>
+                            <span className="block text-[11px] text-slate-400">
+                              {lang === 'ur' ? 'سیلری اکاؤنٹ' : 'Salary Account'}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="font-semibold text-slate-800">{rowProj?.code}</span>
+                            <span className="block text-[11px] text-slate-400">{rowProj?.name}</span>
+                          </>
+                        )}
                       </td>
                       <td className="px-4 py-2.5 font-medium text-slate-900">{u?.fullName}</td>
                       <td className="px-4 py-2.5">

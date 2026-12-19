@@ -269,6 +269,8 @@ export interface Employee {
   createdAt: string;
 }
 
+export type SalaryPaymentSource = 'USER_CASH' | 'COMPANY_CASH';
+
 export interface SalaryPayment {
   id: string;
   txNumber: string;
@@ -277,6 +279,8 @@ export interface SalaryPayment {
   salaryMonth: string; // YYYY-MM
   amount: number;
   paymentDate: string;
+  paymentSource?: SalaryPaymentSource;
+  paidByUserId?: string;
   paymentMethod: string;
   notes: string;
   createdBy: string;
@@ -335,6 +339,7 @@ export interface UserGlobalCashSummary {
   totalTransferredOut: number;
   totalSpentExpenses: number;
   totalSpentSupplierPayments: number;
+  totalSpentSalaryPayments: number;
   remainingCash: number;
   projectBreakdown: UserProjectBreakdown[];
 }

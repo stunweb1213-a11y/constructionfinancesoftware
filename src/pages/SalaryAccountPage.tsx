@@ -11,9 +11,10 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import { Employee, SalaryPayment } from '../types';
+import { Employee, SalaryPayment, SalaryPaymentSource } from '../types';
 import { useApp } from '../context/AppContext';
 import { useTranslations } from '../i18n/translations';
+import { calculateCompanyTotals, calculateUserGlobalCash } from '../services/accountingEngine';
 import { formatDate, formatPKR } from '../utils/currency';
 import { hasPermission } from '../utils/security';
 import { Badge } from '../components/ui/Badge';
@@ -61,9 +62,29 @@ export const SalaryAccountPage: React.FC = () => {
     salaryMonth: selectedMonth,
     amount: '',
     paymentDate: new Date().toISOString().slice(0, 10),
+    paymentSource: 'USER_CASH' as SalaryPaymentSource,
+    paidByUserId: currentUser.id,
     paymentMethod: 'Cash',
     notes: '',
   });
+
+  const selectedBalanceHint = useMemo(() => {
+    if (payForm.paymentSource === 'COMPANY_CASH') {
+      return calculateCompanyTotals(state).companyPoolRemainingCash;
+    }
+    if (payForm.paymentSource === 'USER_CASH' && payForm.paidByUserId) {
+      return calculateUserGlobalCash(state, payForm.paidByUserId).remainingCash;
+    }
+    return null;
+  }, [state, payForm.paymentSource, payForm.paidByUserId]);
+
+  const formatSalarySource = (sp: SalaryPayment) => {
+    if (sp.paymentSource === 'USER_CASH' && sp.paidByUserId) {
+      const payer = state.users.find((u) => u.id === sp.paidByUserId);
+      return `User Cash (${payer?.fullName || 'Unknown'})`;
+    }
+    return lang === 'ur' ? 'کمپنی مین پول' : 'Company Pool Cash';
+  };
 
   const [deleteTarget, setDeleteTarget] = useState<SalaryPayment | null>(null);
 
@@ -191,6 +212,8 @@ export const SalaryAccountPage: React.FC = () => {
       salaryMonth: selectedMonth,
       amount: target ? String(target.monthlySalary) : '',
       paymentDate: new Date().toISOString().slice(0, 10),
+      paymentSource: 'USER_CASH',
+      paidByUserId: currentUser.id,
       paymentMethod: 'Cash',
       notes: '',
     });
@@ -205,6 +228,8 @@ export const SalaryAccountPage: React.FC = () => {
       salaryMonth: payForm.salaryMonth,
       amount: Number(payForm.amount),
       paymentDate: payForm.paymentDate,
+      paymentSource: payForm.paymentSource,
+      paidByUserId: payForm.paymentSource === 'USER_CASH' ? payForm.paidByUserId : undefined,
       paymentMethod: payForm.paymentMethod.trim() || 'Cash',
       notes: payForm.notes.trim(),
     });
@@ -224,7 +249,7 @@ export const SalaryAccountPage: React.FC = () => {
         { label: `Paid (${selectedMonth})`, value: formatPKR(stats.paidThisMonth, { lang }) },
         { label: 'Total Salaries Paid', value: formatPKR(stats.totalPaidAllTime, { lang }) },
       ],
-      columns: ['TX #', 'Date', 'Month', 'Employee', 'CNIC', 'Method', 'Amount (PKR)'],
+      columns: ['TX #', 'Date', 'Month', 'Employee', 'CNIC', 'Paid By', 'Method', 'Amount (PKR)'],
       rows: filteredHistory.map((sp) => {
         const emp = employees.find((e) => e.id === sp.employeeId);
         return [
@@ -233,11 +258,13 @@ export const SalaryAccountPage: React.FC = () => {
           sp.salaryMonth,
           emp?.fullName || '—',
           emp?.cnic || '—',
+          formatSalarySource(sp),
           sp.paymentMethod,
           formatPKR(sp.amount, { lang }),
         ];
       }),
       totalsRow: [
+        '',
         '',
         '',
         '',
@@ -462,6 +489,7 @@ export const SalaryAccountPage: React.FC = () => {
                 <th className="px-4 py-2.5 text-start">{lang === 'ur' ? 'مہینہ' : 'Salary Month'}</th>
                 <th className="px-4 py-2.5 text-start">{lang === 'ur' ? 'ملازم' : 'Employee'}</th>
                 <th className="px-4 py-2.5 text-start">CNIC</th>
+                <th className="px-4 py-2.5 text-start">{t.expenses.paidByUser}</th>
                 <th className="px-4 py-2.5 text-start">{t.common.notes}</th>
                 <th className="px-4 py-2.5 text-end">{t.common.amount}</th>
                 <th className="px-4 py-2.5 text-end">{t.common.actions}</th>
@@ -470,7 +498,7 @@ export const SalaryAccountPage: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {filteredHistory.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
+                  <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
                     {t.common.noData}
                   </td>
                 </tr>
@@ -490,6 +518,11 @@ export const SalaryAccountPage: React.FC = () => {
                         {emp?.fullName || 'Unknown'}
                       </td>
                       <td className="px-4 py-2.5 font-mono text-slate-600">{emp?.cnic || '—'}</td>
+                      <td className="px-4 py-2.5">
+                        <Badge variant={sp.paymentSource === 'USER_CASH' ? 'info' : 'neutral'}>
+                          {formatSalarySource(sp)}
+                        </Badge>
+                      </td>
                       <td className="px-4 py-2.5 text-slate-600">
                         {sp.paymentMethod}
                         {sp.notes ? ` • ${sp.notes}` : ''}
@@ -654,6 +687,58 @@ export const SalaryAccountPage: React.FC = () => {
               {payError}
             </div>
           )}
+
+          {/* Payment Source & Paid By User (same pattern as Expenses) */}
+          <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block font-medium text-slate-700">
+                {t.expenses.paymentSource} *
+              </label>
+              <select
+                value={payForm.paymentSource}
+                onChange={(e) =>
+                  setPayForm({
+                    ...payForm,
+                    paymentSource: e.target.value as SalaryPaymentSource,
+                  })
+                }
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+              >
+                <option value="USER_CASH">{t.expenses.userAllocatedCash}</option>
+                <option value="COMPANY_CASH">
+                  {lang === 'ur' ? 'کمپنی مین پول کیش' : 'Company Main Pool Cash'}
+                </option>
+              </select>
+            </div>
+            {payForm.paymentSource === 'USER_CASH' && (
+              <div>
+                <label className="mb-1 block font-medium text-slate-700">
+                  {t.expenses.paidByUser} *
+                </label>
+                <select
+                  value={payForm.paidByUserId}
+                  onChange={(e) => setPayForm({ ...payForm, paidByUserId: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                  required
+                >
+                  {state.users.map((u) => {
+                    const bal = calculateUserGlobalCash(state, u.id).remainingCash;
+                    return (
+                      <option key={u.id} value={u.id}>
+                        {u.fullName} ({formatPKR(bal, { lang })})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
+            {selectedBalanceHint !== null && (
+              <div className="col-span-full text-[11px] font-medium text-sky-800">
+                {t.expenses.availableInSource}{' '}
+                <strong>{formatPKR(selectedBalanceHint, { lang })}</strong>
+              </div>
+            )}
+          </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>

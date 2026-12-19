@@ -21,6 +21,7 @@ import { dataService, TenantRegistry } from '../services/dataService';
 import {
   validateCashTransfer,
   validateExpenseTransaction,
+  validateSalaryPayment,
   validateSupplierPayment,
 } from '../services/accountingEngine';
 import { canAccessPage, canAccessProject, hashSecret, hasPermission, verifySecret } from '../utils/security';
@@ -1122,12 +1123,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         error: `${employee.fullName} has already received salary for ${data.salaryMonth} (${alreadyPaid.txNumber}).`,
       };
     }
+
+    const effectiveSource = data.paymentSource || 'COMPANY_CASH';
+    const effectiveUserId = effectiveSource === 'USER_CASH' ? data.paidByUserId : undefined;
+    const validation = validateSalaryPayment(state, {
+      amount: data.amount,
+      paymentSource: effectiveSource,
+      paidByUserId: effectiveUserId,
+      allowNegativeCash: false,
+    });
+    if (!validation.valid) {
+      return { ok: false, error: validation.errorMessage };
+    }
+
+    const payerUser = effectiveUserId
+      ? state.users.find((u) => u.id === effectiveUserId)
+      : undefined;
+    const sourceLabel =
+      effectiveSource === 'USER_CASH'
+        ? `User Cash (${payerUser?.fullName || 'Unknown User'})`
+        : 'Company Cash';
+
     const id = `sal-${Date.now()}`;
     setState((prev) => {
       const nextCounter = prev.txCounter + 1;
       const txNumber = nextTx('SAL', nextCounter);
       const entry: SalaryPayment = {
         ...data,
+        paymentSource: effectiveSource,
+        paidByUserId: effectiveUserId,
         id,
         txNumber,
         companyId: prev.company.id,
@@ -1143,9 +1167,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             actionType: 'CREATE',
             moduleName: 'Salary Account',
             recordId: txNumber,
-            summary: `Paid ${data.salaryMonth} salary Rs. ${data.amount.toLocaleString('en-IN')} to ${employee.fullName} (CNIC: ${employee.cnic})`,
+            summary: `Paid ${data.salaryMonth} salary Rs. ${data.amount.toLocaleString('en-IN')} to ${employee.fullName} (CNIC: ${employee.cnic}) via ${sourceLabel}`,
             previousValues: null,
-            updatedValues: { employeeId: employee.id, salaryMonth: data.salaryMonth, amount: data.amount },
+            updatedValues: {
+              employeeId: employee.id,
+              salaryMonth: data.salaryMonth,
+              amount: data.amount,
+              paymentSource: effectiveSource,
+              paidByUserId: effectiveUserId,
+            },
           }),
           ...prev.auditLogs,
         ],
