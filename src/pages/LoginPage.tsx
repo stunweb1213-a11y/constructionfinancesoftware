@@ -59,6 +59,15 @@ export const LoginPage: React.FC = () => {
           >
             اردو
           </button>
+          <button
+            type="button"
+            onClick={() => setLang('ar')}
+            className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+              lang === 'ar' ? 'bg-slate-900 text-white' : 'text-slate-600'
+            }`}
+          >
+            العربية
+          </button>
         </div>
       </div>
 
@@ -70,12 +79,18 @@ export const LoginPage: React.FC = () => {
           </div>
           <div>
             <h1 className="text-base font-bold text-slate-900">
-              {lang === 'ur' ? 'کلاؤڈ ورک اسپیس لاگ ان' : 'Cloud Workspace Sign In'}
+              {lang === 'ur'
+                ? 'کلاؤڈ ورک اسپیس لاگ ان'
+                : lang === 'ar'
+                  ? 'تسجيل الدخول إلى مساحة العمل السحابية'
+                  : 'Cloud Workspace Sign In'}
             </h1>
             <p className="text-xs text-slate-500">
               {lang === 'ur'
                 ? 'اپنا یوزرنیم اور پاس ورڈ درج کریں'
-                : 'Enter your assigned username and password'}
+                : lang === 'ar'
+                  ? 'أدخل اسم المستخدم وكلمة المرور الخاصة بك'
+                  : 'Enter your assigned username and password'}
             </p>
           </div>
         </div>
@@ -85,7 +100,11 @@ export const LoginPage: React.FC = () => {
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
             <div>
               <p className="font-bold">
-                {lang === 'ur' ? 'سروس معطل کر دی گئی ہے' : 'Service Suspended'}
+                {lang === 'ur'
+                  ? 'سروس معطل کر دی گئی ہے'
+                  : lang === 'ar'
+                    ? 'تم إيقاف الخدمة'
+                    : 'Service Suspended'}
               </p>
               <p className="mt-0.5 text-rose-700">{suspendedNotice}</p>
             </div>
@@ -105,7 +124,13 @@ export const LoginPage: React.FC = () => {
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder={lang === 'ur' ? 'یوزرنیم درج کریں' : 'Enter username'}
+              placeholder={
+                lang === 'ur'
+                  ? 'یوزرنیم درج کریں'
+                  : lang === 'ar'
+                    ? 'أدخل اسم المستخدم'
+                    : 'Enter username'
+              }
               className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-xs focus:border-slate-900 focus:outline-none"
               autoComplete="username"
               required
@@ -134,7 +159,9 @@ export const LoginPage: React.FC = () => {
             {submitting
               ? lang === 'ur'
                 ? 'لاگ ان ہو رہا ہے...'
-                : 'Signing in...'
+                : lang === 'ar'
+                  ? 'جاري تسجيل الدخول...'
+                  : 'Signing in...'
               : t.auth.signInBtn}
           </button>
 

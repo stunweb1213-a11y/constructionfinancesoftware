@@ -1,4 +1,4 @@
-import { AppState } from '../types';
+import { AppState, Language } from '../types';
 import { createCleanInitialState } from './seedData';
 import { hashSecretSyncFallback } from '../utils/security';
 
@@ -44,15 +44,17 @@ export const dataService = {
     // Intentionally a no-op: all persistence is handled in Supabase cloud.
   },
 
-  loadLanguage(): 'en' | 'ur' {
+  loadLanguage(): Language {
     try {
-      return sessionStorage.getItem(LANG_SESSION_KEY) === 'ur' ? 'ur' : 'en';
+      const saved = sessionStorage.getItem(LANG_SESSION_KEY);
+      if (saved === 'ur' || saved === 'ar' || saved === 'en') return saved;
+      return 'en';
     } catch {
       return 'en';
     }
   },
 
-  saveLanguage(lang: 'en' | 'ur'): void {
+  saveLanguage(lang: Language): void {
     try {
       sessionStorage.setItem(LANG_SESSION_KEY, lang);
     } catch {

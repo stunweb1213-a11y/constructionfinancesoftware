@@ -23,6 +23,7 @@ import {
 import { PageKey } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { useTranslations } from '../../i18n/translations';
+import { getCurrencyMeta } from '../../utils/currency';
 import { canAccessPage } from '../../utils/security';
 
 const NAV_ITEMS: Array<{ key: PageKey; icon: React.ComponentType<{ className?: string }> }> = [
@@ -197,16 +198,19 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               >
                 <Lock className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">
-                  {lang === 'ur' ? 'صفحات مقفل کریں' : 'Lock Pages'}
+                  {lang === 'ur' ? 'صفحات مقفل کریں' : lang === 'ar' ? 'قفل الصفحات' : 'Lock Pages'}
                 </span>
               </button>
             )}
 
             <span className="hidden rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800 sm:inline-flex">
-              PKR (Rs.)
+              {(() => {
+                const meta = getCurrencyMeta(state.company.currency);
+                return `${meta.code} (${lang === 'ar' ? meta.symbolAr : meta.symbolEn})`;
+              })()}
             </span>
 
-            {/* Bilingual Switcher */}
+            {/* Language Switcher */}
             <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
               <button
                 type="button"
@@ -226,6 +230,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 }`}
               >
                 اردو
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang('ar')}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  lang === 'ar' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                العربية
               </button>
             </div>
           </div>

@@ -1,4 +1,6 @@
-export type Language = 'en' | 'ur';
+export type Language = 'en' | 'ur' | 'ar';
+
+export type CurrencyCode = 'PKR' | 'AED' | 'SAR' | 'QAR' | 'OMR' | 'KWD' | 'BHD' | 'USD';
 
 export type PageKey =
   | 'dashboard'
@@ -48,7 +50,7 @@ export interface Company {
   email: string;
   address: string;
   subscriptionPlan: 'single' | 'growth' | 'enterprise';
-  currency: 'PKR';
+  currency: CurrencyCode;
   createdAt: string;
 }
 

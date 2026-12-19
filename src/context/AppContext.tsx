@@ -20,6 +20,7 @@ import {
 import { createDefaultCategories, createDefaultPageSecurity } from '../services/seedData';
 import { dataService, normalizeWorkspaceState, TenantRegistry } from '../services/dataService';
 import { saasService } from '../services/saasService';
+import { setActiveCurrency } from '../utils/currency';
 import {
   validateCashTransfer,
   validateExpenseTransaction,
@@ -79,6 +80,7 @@ interface AppContextValue {
   switchCompany: (companyId: string) => void;
   switchUser: (userId: string) => void;
   resetDemoData: () => void;
+  restoreWorkspaceBackup: (backupState: AppState) => Promise<ActionResult>;
   // Print / PDF
   printModalData: PrintReportPayload | null;
   openPrintReport: (payload: PrintReportPayload) => void;
@@ -186,11 +188,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     dataService.saveLanguage(lang);
-    document.documentElement.lang = lang === 'ur' ? 'ur' : 'en';
-    document.documentElement.dir = lang === 'ur' ? 'rtl' : 'ltr';
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ur' || lang === 'ar' ? 'rtl' : 'ltr';
   }, [lang]);
 
   const state = registry.workspaces[registry.activeCompanyId];
+
+  useEffect(() => {
+    setActiveCurrency(state?.company?.currency);
+  }, [state?.company?.currency]);
   const companies = useMemo(
     () => Object.values(registry.workspaces).map((w) => w.company),
     [registry.workspaces]
@@ -377,6 +383,85 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUnlockedPages(new Set());
     setSelectedProjectId(null);
     setActivePage('dashboard');
+  };
+
+  const restoreWorkspaceBackup = async (backupState: AppState): Promise<ActionResult> => {
+    if (
+      !backupState ||
+      typeof backupState !== 'object' ||
+      !backupState.company?.id ||
+      !Array.isArray(backupState.users) ||
+      !Array.isArray(backupState.projects) ||
+      !Array.isArray(backupState.categories) ||
+      !Array.isArray(backupState.suppliers) ||
+      !Array.isArray(backupState.incomes) ||
+      !Array.isArray(backupState.cashTransfers) ||
+      !Array.isArray(backupState.expenses) ||
+      !Array.isArray(backupState.supplierPayments) ||
+      !Array.isArray(backupState.auditLogs)
+    ) {
+      return { ok: false, error: 'Invalid backup file structure.' };
+    }
+
+    if (backupState.company.id !== state.company.id) {
+      return {
+        ok: false,
+        error: 'This backup belongs to a different company account and cannot be restored here.',
+      };
+    }
+
+    const normalized = normalizeWorkspaceState(backupState);
+    const activeUserId = registry.authenticatedUserId || state.currentUserId;
+    const hasCurrentUser = normalized.users.some(
+      (u) => u.id === activeUserId && u.accountStatus === 'active'
+    );
+    const currentLoggedInUser = state.users.find((u) => u.id === activeUserId);
+    const mergedUsers =
+      !hasCurrentUser && currentLoggedInUser
+        ? [
+            ...normalized.users.filter((u) => u.id !== currentLoggedInUser.id),
+            { ...currentLoggedInUser, accountStatus: 'active' as const },
+          ]
+        : normalized.users;
+
+    const restoredState: AppState = {
+      ...normalized,
+      users: mergedUsers,
+      currentUserId: activeUserId,
+      auditLogs: [
+        makeAudit(normalized, {
+          actionType: 'UPDATE',
+          moduleName: 'BackupRestore',
+          recordId: normalized.company.id,
+          summary: `Restored full company backup (${normalized.projects.length} projects, ${normalized.incomes.length} incomes, ${normalized.expenses.length} expenses)`,
+        }),
+        ...normalized.auditLogs,
+      ],
+    };
+
+    if (authRole === 'tenant' && sessionToken) {
+      const res = await saasService.saveWorkspace(sessionToken, restoredState);
+      if (!res.ok) {
+        if (res.code === 'SERVICE_SUSPENDED' || res.code === 'SESSION_INVALID') {
+          forceClearSession(res.error);
+        }
+        return { ok: false, error: res.error || 'Failed to save restored backup to cloud.' };
+      }
+      shouldSyncToCloudRef.current = false;
+      setRegistry((prevReg) => ({
+        ...prevReg,
+        workspaces: {
+          ...prevReg.workspaces,
+          [prevReg.activeCompanyId]: restoredState,
+        },
+      }));
+    } else {
+      setState(() => restoredState);
+    }
+
+    setUnlockedPages(new Set());
+    setSelectedProjectId(null);
+    return { ok: true };
   };
 
   const nextTx = (prefix: string, counter: number) => {
@@ -1526,6 +1611,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         switchCompany,
         switchUser,
         resetDemoData,
+        restoreWorkspaceBackup,
         printModalData,
         openPrintReport: setPrintModalData,
         closePrintReport: () => setPrintModalData(null),

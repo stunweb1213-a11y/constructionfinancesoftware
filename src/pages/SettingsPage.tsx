@@ -1,9 +1,21 @@
-import React, { useState } from 'react';
-import { Building2, Database, KeyRound, Plus, RotateCcw, Shield, Users } from 'lucide-react';
-import { PageKey, User, UserPermissions, UserRole } from '../types';
+import React, { useRef, useState } from 'react';
+import {
+  Building2,
+  Database,
+  Download,
+  HardDriveDownload,
+  KeyRound,
+  Plus,
+  RotateCcw,
+  Shield,
+  Upload,
+  Users,
+} from 'lucide-react';
+import { AppState, CurrencyCode, PageKey, User, UserPermissions, UserRole } from '../types';
 import { useApp } from '../context/AppContext';
 import { useTranslations } from '../i18n/translations';
 import { ALL_PAGES, DEFAULT_ROLE_PERMISSIONS } from '../utils/security';
+import { SUPPORTED_CURRENCIES } from '../utils/currency';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { Badge } from '../components/ui/Badge';
 import { Modal } from '../components/ui/Modal';
@@ -13,6 +25,7 @@ export const SettingsPage: React.FC = () => {
     state,
     companies,
     lang,
+    setLang,
     createUser,
     updateUser,
     updatePageSecurity,
@@ -20,10 +33,19 @@ export const SettingsPage: React.FC = () => {
     switchCompany,
     registerCompany,
     resetDemoData,
+    restoreWorkspaceBackup,
   } = useApp();
   const t = useTranslations(lang);
 
-  const [tab, setTab] = useState<'users' | 'security' | 'company'>('users');
+  const [tab, setTab] = useState<'users' | 'security' | 'company' | 'backup'>('users');
+  const [backupError, setBackupError] = useState('');
+  const [pendingRestore, setPendingRestore] = useState<{
+    fileName: string;
+    exportedAt?: string;
+    workspace: AppState;
+  } | null>(null);
+  const [isRestoring, setIsRestoring] = useState(false);
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [userModalOpen, setUserModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [statusMsg, setStatusMsg] = useState('');
@@ -71,6 +93,7 @@ export const SettingsPage: React.FC = () => {
     email: state.company.email,
     address: state.company.address,
     subscriptionPlan: state.company.subscriptionPlan,
+    currency: (state.company.currency || 'PKR') as CurrencyCode,
   });
 
   const openCreateUser = () => {
@@ -184,6 +207,19 @@ export const SettingsPage: React.FC = () => {
           >
             <Building2 className="h-3.5 w-3.5" />
             {t.settings.tabCompany}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setBackupError('');
+              setTab('backup');
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold ${
+              tab === 'backup' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <HardDriveDownload className="h-3.5 w-3.5" />
+            {t.settings.tabBackup}
           </button>
         </div>
 
@@ -394,11 +430,43 @@ export const SettingsPage: React.FC = () => {
                 className="w-full rounded-lg border border-slate-300 px-3 py-2"
               />
             </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block font-medium text-slate-700">
+                  {lang === 'ar' ? 'العملة (Currency)' : lang === 'ur' ? 'کرنسی (Currency)' : 'Currency'}
+                </label>
+                <select
+                  value={companyForm.currency}
+                  onChange={(e) =>
+                    setCompanyForm({ ...companyForm, currency: e.target.value as CurrencyCode })
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                >
+                  {SUPPORTED_CURRENCIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {lang === 'ar' ? c.nameAr : lang === 'ur' ? c.nameUr : c.nameEn}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-medium text-slate-700">{t.common.language}</label>
+                <select
+                  value={lang}
+                  onChange={(e) => setLang(e.target.value as 'en' | 'ur' | 'ar')}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                >
+                  <option value="en">English (EN)</option>
+                  <option value="ur">اردو (UR)</option>
+                  <option value="ar">العربية (AR)</option>
+                </select>
+              </div>
+            </div>
             <button
               type="submit"
               className="rounded-lg bg-slate-900 px-4 py-2 font-semibold text-white"
             >
-              Save Company Info
+              {t.settings.saveCompany}
             </button>
           </form>
 
@@ -472,6 +540,194 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Tab 4: Manual Backup & Restore */}
+      {tab === 'backup' && (
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="mb-4 flex items-start gap-3">
+            <div className="rounded-lg bg-slate-100 p-2.5 text-slate-700">
+              <HardDriveDownload className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">{t.settings.backupTitle}</h3>
+              <p className="mt-1 text-xs text-slate-500">{t.settings.backupDesc}</p>
+            </div>
+          </div>
+
+          {backupError && (
+            <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+              {backupError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {/* Download Backup Card */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <div className="mb-2 flex items-center gap-2 text-xs font-bold text-slate-900">
+                <Download className="h-4 w-4 text-emerald-600" />
+                <span>{t.settings.downloadBackup}</span>
+              </div>
+              <p className="mb-3 text-[11px] text-slate-500">
+                {state.company.name} — {state.projects.length} projects, {state.incomes.length}{' '}
+                income entries, {state.expenses.length} expenses, {state.users.length} users
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setBackupError('');
+                  const safeName = (state.company.name || 'company')
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, '-')
+                    .replace(/(^-|-$)/g, '');
+                  const datePart = new Date().toISOString().slice(0, 10);
+                  const payload = {
+                    app: 'BuildLedger PK',
+                    version: 1,
+                    exportedAt: new Date().toISOString(),
+                    companyId: state.company.id,
+                    companyName: state.company.name,
+                    workspace: state,
+                  };
+                  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+                    type: 'application/json',
+                  });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `buildledger-backup-${safeName || 'company'}-${datePart}.json`;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  URL.revokeObjectURL(url);
+                  setStatusMsg(t.settings.backupDownloaded);
+                }}
+                className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {t.settings.downloadBackup}
+              </button>
+            </div>
+
+            {/* Upload & Restore Backup Card */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <div className="mb-2 flex items-center gap-2 text-xs font-bold text-slate-900">
+                <Upload className="h-4 w-4 text-amber-600" />
+                <span>{t.settings.restoreBackup}</span>
+              </div>
+              <p className="mb-3 text-[11px] text-slate-500">{t.settings.restoreHint}</p>
+              <input
+                ref={backupFileInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  setBackupError('');
+                  try {
+                    const text = await file.text();
+                    const parsed = JSON.parse(text);
+                    const ws: AppState = parsed?.workspace ? parsed.workspace : parsed;
+                    if (!ws || !ws.company?.id || !Array.isArray(ws.projects)) {
+                      setBackupError('Invalid backup file. Please select a valid BuildLedger .json backup.');
+                      return;
+                    }
+                    if (ws.company.id !== state.company.id) {
+                      setBackupError(
+                        `This backup belongs to "${ws.company.name || ws.company.id}" and cannot be restored into "${state.company.name}".`
+                      );
+                      return;
+                    }
+                    setPendingRestore({
+                      fileName: file.name,
+                      exportedAt: parsed?.exportedAt,
+                      workspace: ws,
+                    });
+                  } catch {
+                    setBackupError('Could not read backup file. Make sure it is a valid JSON file.');
+                  }
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => backupFileInputRef.current?.click()}
+                className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {t.settings.restoreBackup}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Restore Backup Modal */}
+      <Modal
+        open={Boolean(pendingRestore)}
+        onClose={() => {
+          if (!isRestoring) setPendingRestore(null);
+        }}
+        title={t.settings.confirmRestoreTitle}
+        maxWidth="max-w-md"
+      >
+        {pendingRestore && (
+          <div className="space-y-3 text-xs">
+            <p className="text-slate-600">{t.settings.confirmRestoreMsg}</p>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1 text-[11px] text-slate-700">
+              <div>
+                <span className="font-semibold">File:</span> {pendingRestore.fileName}
+              </div>
+              {pendingRestore.exportedAt && (
+                <div>
+                  <span className="font-semibold">Backup Date:</span>{' '}
+                  {new Date(pendingRestore.exportedAt).toLocaleString()}
+                </div>
+              )}
+              <div>
+                <span className="font-semibold">Company:</span> {pendingRestore.workspace.company.name}
+              </div>
+              <div>
+                <span className="font-semibold">Contents:</span>{' '}
+                {pendingRestore.workspace.projects.length} projects,{' '}
+                {pendingRestore.workspace.incomes.length} incomes,{' '}
+                {pendingRestore.workspace.expenses.length} expenses,{' '}
+                {pendingRestore.workspace.users.length} users
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={isRestoring}
+                onClick={() => setPendingRestore(null)}
+                className="rounded-lg border border-slate-200 px-4 py-2 font-medium text-slate-700"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={isRestoring}
+                onClick={async () => {
+                  setIsRestoring(true);
+                  setBackupError('');
+                  const res = await restoreWorkspaceBackup(pendingRestore.workspace);
+                  setIsRestoring(false);
+                  if (!res.ok) {
+                    setBackupError(res.error || 'Failed to restore backup.');
+                    setPendingRestore(null);
+                    return;
+                  }
+                  setPendingRestore(null);
+                  setStatusMsg(t.settings.restoreSuccess);
+                }}
+                className="rounded-lg bg-rose-600 px-4 py-2 font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+              >
+                {isRestoring ? t.settings.restoring : t.settings.confirmRestoreBtn}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Register New SaaS Company Modal */}
       <Modal
