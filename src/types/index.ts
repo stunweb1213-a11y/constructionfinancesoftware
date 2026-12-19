@@ -373,3 +373,27 @@ export interface SupplierLedgerSummary {
   totalPayments: number;
   outstandingBalance: number;
 }
+
+export interface SaasAdminInfo {
+  id: string;
+  username: string;
+  fullName: string;
+}
+
+export interface SaasClientRecord {
+  id: string;
+  companyName: string;
+  companyNameUr: string;
+  ownerName: string;
+  ownerPhone: string;
+  ownerEmail: string;
+  ownerUsername: string;
+  monthlyFee: number;
+  nextDueDate: string | null;
+  isActive: boolean;
+  suspendReason: string;
+  usersCount: number;
+  projectsCount: number;
+  createdAt: string;
+  updatedAt: string;
+}

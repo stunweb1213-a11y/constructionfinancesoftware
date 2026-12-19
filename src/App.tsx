@@ -4,6 +4,7 @@ import { AppShell } from './components/layout/AppShell';
 import { PageSecurityGuard } from './components/ui/PageSecurityGuard';
 import { PrintReportModal } from './components/print/PrintReportModal';
 import { LoginPage } from './pages/LoginPage';
+import { SuperAdminPage } from './pages/SuperAdminPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { ProjectDetailPage } from './pages/ProjectDetailPage';
@@ -58,7 +59,19 @@ const PageRouter: React.FC = () => {
 };
 
 const RootView: React.FC = () => {
-  const { isAuthenticated } = useApp();
+  const { isAuthenticated, authChecking, authRole } = useApp();
+
+  if (authChecking) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-100 text-xs font-medium text-slate-600">
+        Connecting to cloud workspace...
+      </div>
+    );
+  }
+
+  if (authRole === 'superadmin') {
+    return <SuperAdminPage />;
+  }
 
   if (!isAuthenticated) {
     return <LoginPage />;

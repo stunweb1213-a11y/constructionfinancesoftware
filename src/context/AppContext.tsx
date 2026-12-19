@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
   AuditLog,
@@ -11,13 +11,15 @@ import {
   Language,
   PageKey,
   Project,
+  SaasAdminInfo,
   SalaryPayment,
   Supplier,
   SupplierPayment,
   User,
 } from '../types';
-import { createCompanyWorkspace } from '../services/seedData';
-import { dataService, TenantRegistry } from '../services/dataService';
+import { createDefaultCategories, createDefaultPageSecurity } from '../services/seedData';
+import { dataService, normalizeWorkspaceState, TenantRegistry } from '../services/dataService';
+import { saasService } from '../services/saasService';
 import {
   validateCashTransfer,
   validateExpenseTransaction,
@@ -40,6 +42,7 @@ interface PrintReportPayload {
 interface ActionResult {
   ok: boolean;
   error?: string;
+  code?: string;
   id?: string;
 }
 
@@ -47,6 +50,13 @@ interface AppContextValue {
   state: AppState;
   companies: Company[];
   isAuthenticated: boolean;
+  authChecking: boolean;
+  authRole: 'superadmin' | 'tenant' | null;
+  superAdmin: SaasAdminInfo | null;
+  sessionToken: string | null;
+  suspendedNotice: string;
+  clearSuspendedNotice: () => void;
+  updateSuperAdminUsername: (username: string) => void;
   lang: Language;
   setLang: (lang: Language) => void;
   currentUser: User;
@@ -56,7 +66,7 @@ interface AppContextValue {
   navigate: (page: PageKey, projectId?: string | null) => void;
   unlockPage: (page: PageKey, password: string) => Promise<boolean>;
   lockAllProtectedPages: () => void;
-  login: (companyId: string, username: string, password: string) => Promise<ActionResult>;
+  login: (username: string, password: string) => Promise<ActionResult>;
   logout: () => void;
   registerCompany: (params: {
     companyName: string;
@@ -108,15 +118,71 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [registry, setRegistry] = useState<TenantRegistry>(() => dataService.loadRegistry());
+  const [authChecking, setAuthChecking] = useState<boolean>(true);
+  const [authRole, setAuthRole] = useState<'superadmin' | 'tenant' | null>(null);
+  const [superAdmin, setSuperAdmin] = useState<SaasAdminInfo | null>(null);
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [suspendedNotice, setSuspendedNotice] = useState<string>('');
   const [lang, setLangState] = useState<Language>(() => dataService.loadLanguage());
   const [activePage, setActivePage] = useState<PageKey>('dashboard');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [unlockedPages, setUnlockedPages] = useState<Set<PageKey>>(new Set());
   const [printModalData, setPrintModalData] = useState<PrintReportPayload | null>(null);
 
+  const shouldSyncToCloudRef = useRef(false);
+
+  const forceClearSession = (notice?: string) => {
+    saasService.setSessionToken(null);
+    shouldSyncToCloudRef.current = false;
+    setSessionToken(null);
+    setAuthRole(null);
+    setSuperAdmin(null);
+    setRegistry(dataService.loadRegistry());
+    setUnlockedPages(new Set());
+    setSelectedProjectId(null);
+    setActivePage('dashboard');
+    if (notice) {
+      setSuspendedNotice(notice);
+    }
+  };
+
+  // Boot: purge any legacy localStorage company data & validate existing cloud session
   useEffect(() => {
-    dataService.saveRegistry(registry);
-  }, [registry]);
+    saasService.clearLegacyLocalStorage();
+    const existingToken = saasService.getSessionToken();
+    if (!existingToken) {
+      setAuthChecking(false);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      const res = await saasService.validateSession(existingToken);
+      if (cancelled) return;
+      if (!res.ok) {
+        forceClearSession(res.code === 'SERVICE_SUSPENDED' ? res.error : undefined);
+      } else if (res.role === 'superadmin') {
+        setSessionToken(existingToken);
+        setAuthRole('superadmin');
+        setSuperAdmin(res.admin);
+      } else if (res.role === 'tenant') {
+        const ws = normalizeWorkspaceState(res.workspace);
+        shouldSyncToCloudRef.current = false;
+        setSessionToken(existingToken);
+        setAuthRole('tenant');
+        setRegistry({
+          activeCompanyId: ws.company.id,
+          workspaces: { [ws.company.id]: ws },
+          authenticatedUserId: res.userId,
+        });
+      }
+      setAuthChecking(false);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     dataService.saveLanguage(lang);
@@ -131,11 +197,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const isAuthenticated = Boolean(
-    registry.authenticatedUserId &&
+    authRole === 'tenant' &&
+      sessionToken &&
+      registry.authenticatedUserId &&
       state.users.some(
         (u) => u.id === registry.authenticatedUserId && u.accountStatus === 'active'
       )
   );
+
+  // Sync every tenant state mutation directly to Supabase Cloud
+  useEffect(() => {
+    if (authRole !== 'tenant' || !sessionToken || !shouldSyncToCloudRef.current) return;
+    shouldSyncToCloudRef.current = false;
+    const token = sessionToken;
+    const snapshot = state;
+    void (async () => {
+      const res = await saasService.saveWorkspace(token, snapshot);
+      if (!res.ok && (res.code === 'SERVICE_SUSPENDED' || res.code === 'SESSION_INVALID')) {
+        forceClearSession(res.error);
+      }
+    })();
+  }, [state, authRole, sessionToken]);
+
+  // Periodic & window-focus service status check so suspended clients lock out live
+  useEffect(() => {
+    if (authRole !== 'tenant' || !sessionToken) return;
+    const checkStatus = async () => {
+      const res = await saasService.validateSession(sessionToken);
+      if (!res.ok && (res.code === 'SERVICE_SUSPENDED' || res.code === 'SESSION_INVALID')) {
+        forceClearSession(res.error);
+      }
+    };
+    const interval = window.setInterval(checkStatus, 30000);
+    window.addEventListener('focus', checkStatus);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', checkStatus);
+    };
+  }, [authRole, sessionToken]);
 
   const currentUser = useMemo(() => {
     return (
@@ -145,6 +244,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [state.users, state.currentUserId, registry.authenticatedUserId]);
 
   const setState = (updater: (prev: AppState) => AppState) => {
+    shouldSyncToCloudRef.current = true;
     setRegistry((prevReg) => {
       const current = prevReg.workspaces[prevReg.activeCompanyId];
       const next = updater(current);
@@ -159,6 +259,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const setLang = (nextLang: Language) => setLangState(nextLang);
+  const clearSuspendedNotice = () => setSuspendedNotice('');
+  const updateSuperAdminUsername = (username: string) =>
+    setSuperAdmin((prev) => (prev ? { ...prev, username } : prev));
 
   const navigate = (page: PageKey, projectId?: string | null) => {
     if (projectId !== undefined) {
@@ -167,28 +270,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActivePage(page);
   };
 
-  const login: AppContextValue['login'] = async (companyId, username, password) => {
-    const ws = registry.workspaces[companyId];
-    if (!ws) return { ok: false, error: 'Company workspace not found.' };
-    const found = ws.users.find(
-      (u) => u.username.toLowerCase() === username.trim().toLowerCase()
-    );
-    if (!found) return { ok: false, error: 'Invalid username or password.' };
-    if (found.accountStatus !== 'active') {
-      return { ok: false, error: 'Account is suspended or inactive.' };
+  const login: AppContextValue['login'] = async (username, password) => {
+    setSuspendedNotice('');
+    const res = await saasService.login(username, password);
+    if (!res.ok) {
+      if (res.code === 'SERVICE_SUSPENDED') {
+        setSuspendedNotice(res.error);
+      }
+      return { ok: false, error: res.error, code: res.code };
     }
-    const valid = await verifySecret(password, found.passwordHash);
-    if (!valid) return { ok: false, error: 'Invalid username or password.' };
 
-    setRegistry((prev) => ({
-      ...prev,
-      activeCompanyId: companyId,
-      authenticatedUserId: found.id,
-      workspaces: {
-        ...prev.workspaces,
-        [companyId]: { ...prev.workspaces[companyId], currentUserId: found.id },
-      },
-    }));
+    saasService.setSessionToken(res.token);
+    setSessionToken(res.token);
+
+    if (res.role === 'superadmin') {
+      setAuthRole('superadmin');
+      setSuperAdmin(res.admin);
+      return { ok: true };
+    }
+
+    const ws = normalizeWorkspaceState(res.workspace);
+    shouldSyncToCloudRef.current = false;
+    setAuthRole('tenant');
+    setSuperAdmin(null);
+    setRegistry({
+      activeCompanyId: ws.company.id,
+      workspaces: { [ws.company.id]: ws },
+      authenticatedUserId: res.userId,
+    });
     setUnlockedPages(new Set());
     setSelectedProjectId(null);
     setActivePage('dashboard');
@@ -196,51 +305,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const logout = () => {
-    setRegistry((prev) => ({ ...prev, authenticatedUserId: null }));
-    setUnlockedPages(new Set());
-    setSelectedProjectId(null);
-    setActivePage('dashboard');
+    const token = sessionToken;
+    void saasService.logout(token);
+    forceClearSession();
   };
 
-  const registerCompany: AppContextValue['registerCompany'] = async (params) => {
-    const companyId = `comp-${Date.now()}`;
-    const ownerPasswordHash = await hashSecret(params.ownerPassword);
-    const workspace = createCompanyWorkspace({
-      companyId,
-      companyName: params.companyName.trim(),
-      companyNameUr: params.companyNameUr?.trim() || params.companyName.trim(),
-      ownerName: params.ownerName.trim(),
-      ownerUsername: params.ownerUsername.trim().toLowerCase(),
-      ownerEmail: params.ownerEmail.trim(),
-      ownerPasswordHash,
-    });
-
-    setRegistry((prev) => ({
-      activeCompanyId: companyId,
-      authenticatedUserId: workspace.currentUserId,
-      workspaces: {
-        ...prev.workspaces,
-        [companyId]: workspace,
-      },
-    }));
-    setUnlockedPages(new Set());
-    setSelectedProjectId(null);
-    setActivePage('dashboard');
-    return { ok: true, id: companyId };
+  const registerCompany: AppContextValue['registerCompany'] = async () => {
+    return {
+      ok: false,
+      error: 'New client workspaces can only be created by Super Admin.',
+    };
   };
 
   const switchCompany = (companyId: string) => {
-    const ws = registry.workspaces[companyId];
-    if (!ws) return;
-    const ownerOrFirst = ws.users.find((u) => u.role === 'owner') || ws.users[0];
-    setRegistry((prev) => ({
-      ...prev,
-      activeCompanyId: companyId,
-      authenticatedUserId: ownerOrFirst.id,
-    }));
-    setUnlockedPages(new Set());
-    setSelectedProjectId(null);
-    setActivePage('dashboard');
+    if (companyId !== state.company.id) return;
   };
 
   const unlockPage = async (page: PageKey, password: string): Promise<boolean> => {
@@ -281,8 +359,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const resetDemoData = () => {
-    const fresh = dataService.clearAllData();
-    setRegistry(fresh);
+    setState((prev) => ({
+      ...prev,
+      projects: [],
+      categories: createDefaultCategories(prev.company.id),
+      suppliers: [],
+      employees: [],
+      salaryPayments: [],
+      incomes: [],
+      cashTransfers: [],
+      expenses: [],
+      supplierPayments: [],
+      auditLogs: [],
+      pageSecurity: createDefaultPageSecurity(),
+      txCounter: 0,
+    }));
     setUnlockedPages(new Set());
     setSelectedProjectId(null);
     setActivePage('dashboard');
@@ -1280,14 +1371,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!hasPermission(currentUser, 'canManageUsers')) {
       return { ok: false, error: 'Permission denied: cannot manage users.' };
     }
-    if (state.users.some((u) => u.username.toLowerCase() === data.username.trim().toLowerCase())) {
+    const cleanUsername = data.username.trim().toLowerCase();
+    if (!cleanUsername) {
+      return { ok: false, error: 'Username is required.' };
+    }
+    if (state.users.some((u) => u.username.toLowerCase() === cleanUsername)) {
       return { ok: false, error: 'Username already exists.' };
+    }
+    if (sessionToken) {
+      const available = await saasService.checkUsernameAvailable(sessionToken, cleanUsername);
+      if (!available) {
+        return { ok: false, error: 'Username is already taken. Choose another username.' };
+      }
     }
     const passwordHash = await hashSecret(data.plainPassword || '123456');
     const id = `usr-${Date.now()}`;
     const { plainPassword: _, ...rest } = data;
     const newUser: User = {
       ...rest,
+      username: cleanUsername,
       id,
       companyId: state.company.id,
       passwordHash,
@@ -1402,6 +1504,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         state,
         companies,
         isAuthenticated,
+        authChecking,
+        authRole,
+        superAdmin,
+        sessionToken,
+        suspendedNotice,
+        clearSuspendedNotice,
+        updateSuperAdminUsername,
         lang,
         setLang,
         currentUser,
