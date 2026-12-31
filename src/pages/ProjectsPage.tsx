@@ -195,14 +195,13 @@ export const ProjectsPage: React.FC = () => {
                 <th className="px-4 py-3 text-end">{t.dashboard.received}</th>
                 <th className="px-4 py-3 text-end">{t.dashboard.expenses}</th>
                 <th className="px-4 py-3 text-end">{t.dashboard.availableCash}</th>
-                <th className="px-4 py-3 text-end">{t.dashboard.profitLoss}</th>
                 <th className="px-4 py-3 text-end">{t.common.actions}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {projects.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
+                  <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
                     {t.common.noData}
                   </td>
                 </tr>
@@ -238,13 +237,6 @@ export const ProjectsPage: React.FC = () => {
                       </td>
                       <td className="px-4 py-3 text-end font-semibold text-sky-700">
                         {formatPKR(s.totalCashRemaining, { lang })}
-                      </td>
-                      <td
-                        className={`px-4 py-3 text-end font-bold ${
-                          s.netProfitLoss >= 0 ? 'text-emerald-700' : 'text-rose-700'
-                        }`}
-                      >
-                        {formatPKR(s.netProfitLoss, { lang })}
                       </td>
                       <td className="px-4 py-3 text-end">
                         <div className="inline-flex items-center gap-1">

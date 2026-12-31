@@ -195,20 +195,6 @@ export const DashboardPage: React.FC = () => {
           tone="indigo"
           onClick={() => navigate('cash_management')}
         />
-        <StatCard
-          label={t.dashboard.totalProfitLoss}
-          value={masked(formatPKR(totals.totalProfitLoss, { lang }))}
-          sublabel={
-            canViewTotals
-              ? `${lang === 'ur' ? 'تسلیم شدہ آمدنی:' : 'Recognized Rev:'} ${formatPKR(
-                  totals.totalRecognizedRevenue,
-                  { lang, compact: true }
-                )}`
-              : undefined
-          }
-          icon={totals.totalProfitLoss >= 0 ? Banknote : TrendingDown}
-          tone={totals.totalProfitLoss >= 0 ? 'emerald' : 'rose'}
-        />
       </div>
 
       {/* Project-Wise Financial Overview Cards */}
@@ -279,17 +265,6 @@ export const DashboardPage: React.FC = () => {
                     {masked(formatPKR(summary.totalCashRemaining, { lang }))}
                   </p>
                 </div>
-              </div>
-
-              <div className="mt-3 flex items-center justify-between rounded-lg bg-slate-50 px-3 py-1.5 text-xs">
-                <span className="text-slate-600">{t.dashboard.profitLoss}</span>
-                <span
-                  className={`font-bold ${
-                    summary.netProfitLoss >= 0 ? 'text-emerald-700' : 'text-rose-700'
-                  }`}
-                >
-                  {masked(formatPKR(summary.netProfitLoss, { lang }))}
-                </span>
               </div>
             </div>
           ))

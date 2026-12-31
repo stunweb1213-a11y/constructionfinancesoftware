@@ -80,7 +80,7 @@ export const ProjectClosingPage: React.FC = () => {
 
   const handlePrintClosing = () => {
     openPrintReport({
-      title: lang === 'ur' ? 'پروجیکٹ کلوزنگ اور حتمی نفع و نقصان رپورٹ' : 'Final Project Closing & Profit/Loss Statement',
+      title: lang === 'ur' ? 'پروجیکٹ کلوزنگ رپورٹ' : 'Final Project Closing Statement',
       projectName: `${project.name} (${project.code})`,
       dateRangeLabel: `${formatDate(project.startDate, lang)} — ${formatDate(
         project.actualCompletionDate || completionDate,
@@ -90,20 +90,19 @@ export const ProjectClosingPage: React.FC = () => {
         { label: 'Recognized Project Revenue', value: formatPKR(summary.recognizedRevenue, { lang }) },
         { label: 'Total Investment (Separate)', value: formatPKR(summary.totalInvestmentReceived + summary.totalCompanyContributions, { lang }) },
         { label: 'Total Project Expenses', value: formatPKR(summary.totalExpenses, { lang }) },
-        { label: summary.netProfitLoss >= 0 ? 'Final Net Profit' : 'Final Net Loss', value: formatPKR(summary.netProfitLoss, { lang }) },
+        { label: 'Remaining Cash', value: formatPKR(summary.totalCashRemaining, { lang }) },
       ],
       columns: ['Financial Item', 'Amount (PKR)', 'Accounting Classification'],
       rows: [
         ['Recognized Client / FWO Revenue', formatPKR(summary.recognizedRevenue, { lang }), 'Revenue'],
-        ['Investor Capital Received', formatPKR(summary.totalInvestmentReceived, { lang }), 'Capital (Excluded from P&L)'],
-        ['Company Contributions', formatPKR(summary.totalCompanyContributions, { lang }), 'Capital (Excluded from P&L)'],
+        ['Investor Capital Received', formatPKR(summary.totalInvestmentReceived, { lang }), 'Capital'],
+        ['Company Contributions', formatPKR(summary.totalCompanyContributions, { lang }), 'Capital'],
         ['Total Cash Expenses', formatPKR(summary.totalCashExpenses, { lang }), 'Expense'],
         ['Total Credit Expenses', formatPKR(summary.totalCreditExpenses, { lang }), 'Expense'],
         ['Total Recognized Expenses', formatPKR(summary.totalExpenses, { lang }), 'Total Expense'],
         ['Unpaid Supplier Payables', formatPKR(summary.totalSupplierPayables, { lang }), 'Liability'],
         ['Unreturned Cash Held by Users', formatPKR(summary.userCashHeldTotal, { lang }), 'Internal Cash'],
         ['Project Pool Remaining Cash', formatPKR(summary.projectPoolRemainingCash, { lang }), 'Cash Asset'],
-        ['Net Profit / Loss (Rev − Exp)', formatPKR(summary.netProfitLoss, { lang }), summary.netProfitLoss >= 0 ? 'NET PROFIT' : 'NET LOSS'],
       ],
     });
   };
@@ -201,9 +200,9 @@ export const ProjectClosingPage: React.FC = () => {
               </span>
             </div>
             <div className="flex justify-between py-2.5 text-sm font-bold">
-              <span>{summary.netProfitLoss >= 0 ? t.closing.finalProfit : t.closing.finalLoss}</span>
-              <span className={summary.netProfitLoss >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
-                {formatPKR(summary.netProfitLoss, { lang })}
+              <span>{t.projectDetail.cashRemaining}</span>
+              <span className="text-sky-700">
+                {formatPKR(summary.totalCashRemaining, { lang })}
               </span>
             </div>
           </div>

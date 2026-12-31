@@ -102,7 +102,6 @@ export const ProjectDetailPage: React.FC = () => {
         { label: t.projectDetail.creditExpenses, value: formatPKR(summary.totalCreditExpenses, { lang }) },
         { label: t.projectDetail.supplierPayables, value: formatPKR(summary.totalSupplierPayables, { lang }) },
         { label: t.projectDetail.cashRemaining, value: formatPKR(summary.totalCashRemaining, { lang }) },
-        { label: t.projectDetail.currentProfitLoss, value: formatPKR(summary.netProfitLoss, { lang }) },
       ],
       columns: ['Tx #', 'Date', 'Type', 'Description', 'Amount (PKR)'],
       rows: recentTx.map((tx) => [
@@ -281,13 +280,6 @@ export const ProjectDetailPage: React.FC = () => {
           sublabel={lang === 'ur' ? 'پروجیکٹ پول + صارفین' : 'Pool + Users'}
           icon={Wallet}
           tone="emerald"
-        />
-        <StatCard
-          label={t.projectDetail.currentProfitLoss}
-          value={formatPKR(summary.netProfitLoss, { lang })}
-          sublabel={lang === 'ur' ? 'تسلیم شدہ آمدنی − کل اخراجات' : 'Recognized Rev − Total Expenses'}
-          icon={Banknote}
-          tone={summary.netProfitLoss >= 0 ? 'emerald' : 'rose'}
         />
       </div>
 

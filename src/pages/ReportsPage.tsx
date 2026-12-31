@@ -24,7 +24,6 @@ type ReportType =
   | 'material_purchase'
   | 'daily_expense'
   | 'monthly_expense'
-  | 'profit_loss'
   | 'outstanding_payables'
   | 'cash_balance';
 
@@ -42,7 +41,6 @@ const REPORT_LIST: Array<{ id: ReportType; labelEn: string; labelUr: string }> =
   { id: 'material_purchase', labelEn: 'Material Purchase Report', labelUr: 'مواد خریداری رپورٹ' },
   { id: 'daily_expense', labelEn: 'Daily Expense Report', labelUr: 'یومیہ اخراجات رپورٹ' },
   { id: 'monthly_expense', labelEn: 'Monthly Expense Report', labelUr: 'ماہانہ اخراجات رپورٹ' },
-  { id: 'profit_loss', labelEn: 'Profit & Loss Report', labelUr: 'نفع و نقصان رپورٹ' },
   { id: 'outstanding_payables', labelEn: 'Outstanding Payables Report', labelUr: 'واجب الادا رقم رپورٹ' },
   { id: 'cash_balance', labelEn: 'Cash Balance Report', labelUr: 'کیش بیلنس رپورٹ' },
 ];
@@ -116,7 +114,7 @@ export const ReportsPage: React.FC = () => {
       (i) => !i.isDeleted && matchesProj(i.projectId) && inDateRange(i.receivingDate)
     );
 
-    if (reportType === 'company_financial' || reportType === 'profit_loss') {
+    if (reportType === 'company_financial') {
       const rows = activeProjs.map((p) => {
         const s = calculateProjectSummary(state, p.id);
         return [
@@ -127,7 +125,6 @@ export const ReportsPage: React.FC = () => {
           formatPKR(s.totalExpenses, { lang }),
           formatPKR(s.totalSupplierPayables, { lang }),
           formatPKR(s.totalCashRemaining, { lang }),
-          formatPKR(s.netProfitLoss, { lang }),
         ];
       });
       const sumAll = activeProjs.reduce(
@@ -138,19 +135,18 @@ export const ReportsPage: React.FC = () => {
           acc.exp += s.totalExpenses;
           acc.pay += s.totalSupplierPayables;
           acc.cash += s.totalCashRemaining;
-          acc.pl += s.netProfitLoss;
           return acc;
         },
-        { cap: 0, rev: 0, exp: 0, pay: 0, cash: 0, pl: 0 }
+        { cap: 0, rev: 0, exp: 0, pay: 0, cash: 0 }
       );
       return {
         summaryCards: [
           { label: 'Recognized Revenue', value: formatPKR(sumAll.rev, { lang }) },
           { label: 'Total Expenses', value: formatPKR(sumAll.exp, { lang }) },
+          { label: 'Payables', value: formatPKR(sumAll.pay, { lang }) },
           { label: 'Available Cash', value: formatPKR(sumAll.cash, { lang }) },
-          { label: 'Net Profit / Loss', value: formatPKR(sumAll.pl, { lang }) },
         ],
-        columns: ['Code', 'Project', 'Capital / Inv', 'Recognized Rev', 'Expenses', 'Payables', 'Cash Rem', 'Profit / Loss'],
+        columns: ['Code', 'Project', 'Capital / Inv', 'Recognized Rev', 'Expenses', 'Payables', 'Cash Rem'],
         rows,
         totalsRow: [
           '',
@@ -160,7 +156,6 @@ export const ReportsPage: React.FC = () => {
           formatPKR(sumAll.exp, { lang }),
           formatPKR(sumAll.pay, { lang }),
           formatPKR(sumAll.cash, { lang }),
-          formatPKR(sumAll.pl, { lang }),
         ],
       };
     }
