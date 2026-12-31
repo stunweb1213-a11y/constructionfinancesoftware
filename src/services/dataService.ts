@@ -19,10 +19,16 @@ export function normalizeWorkspaceState(ws: AppState): AppState {
     ...ws,
     employees: ws.employees || [],
     salaryPayments: ws.salaryPayments || [],
+    companyAssets: ws.companyAssets || [],
     pageSecurity: {
       ...ws.pageSecurity,
       salary_account: ws.pageSecurity?.salary_account || {
         pageKey: 'salary_account',
+        isPasswordProtected: false,
+        passwordHash: hashSecretSyncFallback('1234'),
+      },
+      company_assets: ws.pageSecurity?.company_assets || {
+        pageKey: 'company_assets',
         isPasswordProtected: false,
         passwordHash: hashSecretSyncFallback('1234'),
       },

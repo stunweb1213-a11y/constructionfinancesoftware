@@ -157,12 +157,17 @@ export function calculateUserGlobalCash(
     .filter((sp) => !sp.isDeleted && sp.paymentSource === 'USER_CASH' && sp.paidByUserId === userId)
     .reduce((sum, sp) => sum + sp.amount, 0);
 
+  const totalSpentAssetPurchases = (state.companyAssets || [])
+    .filter((a) => !a.isDeleted && a.paymentSource === 'USER_CASH' && a.paidByUserId === userId)
+    .reduce((sum, a) => sum + a.amount, 0);
+
   const remainingCash =
     totalAllocatedIn -
     totalTransferredOut -
     totalSpentExpenses -
     totalSpentSupplierPayments -
-    totalSpentSalaryPayments;
+    totalSpentSalaryPayments -
+    totalSpentAssetPurchases;
 
   const projectBreakdown = Array.from(breakdownMap.values())
     .filter(
@@ -182,6 +187,7 @@ export function calculateUserGlobalCash(
     totalSpentExpenses,
     totalSpentSupplierPayments,
     totalSpentSalaryPayments,
+    totalSpentAssetPurchases,
     remainingCash,
     projectBreakdown,
   };
@@ -382,12 +388,15 @@ export function calculateCompanyTotals(state: AppState, allowedProjectIds?: stri
     (sum, u) => sum + calculateUserGlobalCash(state, u.id).remainingCash,
     0
   );
-  // Salaries paid from USER_CASH are already deducted from totalGlobalUserCash;
-  // only COMPANY_CASH / legacy salaries are deducted from the company pool here.
+  // Salaries and assets paid from USER_CASH are already deducted from totalGlobalUserCash;
+  // only COMPANY_CASH / legacy salaries and COMPANY_CASH assets are deducted from the company pool here.
   const companyPaidSalaries = (state.salaryPayments || [])
     .filter((sp) => !sp.isDeleted && sp.paymentSource !== 'USER_CASH')
     .reduce((sum, sp) => sum + sp.amount, 0);
-  const companyPoolRemainingCash = totalPoolCash - companyPaidSalaries;
+  const companyPaidAssets = (state.companyAssets || [])
+    .filter((a) => !a.isDeleted && a.paymentSource === 'COMPANY_CASH')
+    .reduce((sum, a) => sum + a.amount, 0);
+  const companyPoolRemainingCash = totalPoolCash - companyPaidSalaries - companyPaidAssets;
   const totalAvailableCash = includesAllProjects
     ? companyPoolRemainingCash + totalGlobalUserCash
     : summaries.reduce((s, x) => s + x.totalCashRemaining, 0);
@@ -638,6 +647,64 @@ export function validateSalaryPayment(
       return {
         valid: false,
         errorMessage: `Insufficient company pool cash. Available: Rs. ${companyPoolAvailable.toLocaleString('en-IN')}`,
+      };
+    }
+  }
+
+  return { valid: true };
+}
+
+export function validateAssetPurchase(
+  state: AppState,
+  payload: {
+    amount: number;
+    paymentSource: 'USER_CASH' | 'COMPANY_CASH' | 'EXISTING';
+    paidByUserId?: string;
+    allowNegativeCash?: boolean;
+    editingAssetId?: string;
+  }
+): ValidationResult {
+  if (!Number.isFinite(payload.amount) || payload.amount < 0) {
+    return { valid: false, errorMessage: 'Asset amount must be zero or greater.' };
+  }
+  if (payload.paymentSource === 'EXISTING') {
+    return { valid: true };
+  }
+  if (payload.amount <= 0) {
+    return { valid: false, errorMessage: 'Purchase amount must be greater than zero.' };
+  }
+
+  const existing = payload.editingAssetId
+    ? (state.companyAssets || []).find((a) => a.id === payload.editingAssetId && !a.isDeleted)
+    : undefined;
+
+  if (payload.paymentSource === 'USER_CASH') {
+    if (!payload.paidByUserId) {
+      return { valid: false, errorMessage: 'Please select the user paying for this asset.' };
+    }
+    const userSummary = calculateUserGlobalCash(state, payload.paidByUserId);
+    const refundOffset =
+      existing &&
+      existing.paymentSource === 'USER_CASH' &&
+      existing.paidByUserId === payload.paidByUserId
+        ? existing.amount
+        : 0;
+    const available = userSummary.remainingCash + refundOffset;
+    if (!payload.allowNegativeCash && payload.amount > available) {
+      return {
+        valid: false,
+        errorMessage: `Insufficient user cash balance. Available: Rs. ${available.toLocaleString('en-IN')}`,
+      };
+    }
+  } else {
+    const companyPoolAvailable = calculateCompanyTotals(state).companyPoolRemainingCash;
+    const refundOffset =
+      existing && existing.paymentSource === 'COMPANY_CASH' ? existing.amount : 0;
+    const available = companyPoolAvailable + refundOffset;
+    if (!payload.allowNegativeCash && payload.amount > available) {
+      return {
+        valid: false,
+        errorMessage: `Insufficient company pool cash. Available: Rs. ${available.toLocaleString('en-IN')}`,
       };
     }
   }

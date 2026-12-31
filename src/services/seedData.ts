@@ -89,6 +89,7 @@ export function createCompanyWorkspace(params: {
     suppliers: [],
     employees: [],
     salaryPayments: [],
+    companyAssets: [],
     incomes: [],
     cashTransfers: [],
     expenses: [],

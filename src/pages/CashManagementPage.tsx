@@ -75,6 +75,7 @@ export const CashManagementPage: React.FC = () => {
           ub.totalSpentExpenses > 0 ||
           ub.totalSpentSupplierPayments > 0 ||
           ub.totalSpentSalaryPayments > 0 ||
+          ub.totalSpentAssetPurchases > 0 ||
           ub.remainingCash !== 0
       );
   }, [state]);
@@ -206,6 +207,24 @@ export const CashManagementPage: React.FC = () => {
               category: 'Salary Payment',
               description: `Salary: ${emp?.fullName || 'Employee'} (${sp.salaryMonth})`,
               amount: sp.amount,
+            });
+          }
+        });
+
+      (state.companyAssets || [])
+        .filter((a) => !a.isDeleted && a.paymentSource === 'USER_CASH' && a.paidByUserId)
+        .forEach((a) => {
+          if (!targetUsers || a.paidByUserId === targetUsers) {
+            rows.push({
+              id: `ast-${a.id}`,
+              txNumber: a.txNumber,
+              date: a.purchaseDate,
+              projectId: '__COMPANY__',
+              userId: a.paidByUserId!,
+              kind: 'OUT',
+              category: 'Asset Purchase',
+              description: `Asset: ${a.name} (${a.category}, Qty ${a.quantity})`,
+              amount: a.amount,
             });
           }
         });
@@ -362,7 +381,10 @@ export const CashManagementPage: React.FC = () => {
         ) : (
           allUserBalances.map((ub) => {
             const totalSpent =
-              ub.totalSpentExpenses + ub.totalSpentSupplierPayments + ub.totalSpentSalaryPayments;
+              ub.totalSpentExpenses +
+              ub.totalSpentSupplierPayments +
+              ub.totalSpentSalaryPayments +
+              ub.totalSpentAssetPurchases;
             const isSelected = selectedUserId === ub.userId;
             return (
               <div
@@ -396,7 +418,9 @@ export const CashManagementPage: React.FC = () => {
                       {formatPKR(totalSpent + ub.totalTransferredOut, { lang })}
                     </span>
                   </div>
-                  {(ub.projectBreakdown.length > 0 || ub.totalSpentSalaryPayments > 0) && (
+                  {(ub.projectBreakdown.length > 0 ||
+                    ub.totalSpentSalaryPayments > 0 ||
+                    ub.totalSpentAssetPurchases > 0) && (
                     <div className="mt-1.5 space-y-0.5 rounded-md bg-slate-50 px-2 py-1.5 text-[11px]">
                       {ub.projectBreakdown.map((pb) => {
                         const projSpent = pb.spentExpenses + pb.spentSupplierPayments;
@@ -422,6 +446,17 @@ export const CashManagementPage: React.FC = () => {
                           <span className="shrink-0">
                             {lang === 'ur' ? 'ادا شدہ ' : 'Paid '}
                             {formatPKR(ub.totalSpentSalaryPayments, { lang })}
+                          </span>
+                        </div>
+                      )}
+                      {ub.totalSpentAssetPurchases > 0 && (
+                        <div className="flex items-center justify-between gap-2 text-indigo-700">
+                          <span className="truncate font-medium">
+                            {lang === 'ur' ? 'اثاثہ جات:' : 'Assets:'}
+                          </span>
+                          <span className="shrink-0">
+                            {lang === 'ur' ? 'خریداری ' : 'Paid '}
+                            {formatPKR(ub.totalSpentAssetPurchases, { lang })}
                           </span>
                         </div>
                       )}
@@ -510,7 +545,13 @@ export const CashManagementPage: React.FC = () => {
                           <>
                             <span className="font-semibold text-amber-800">COMPANY</span>
                             <span className="block text-[11px] text-slate-400">
-                              {lang === 'ur' ? 'سیلری اکاؤنٹ' : 'Salary Account'}
+                              {row.category === 'Asset Purchase'
+                                ? lang === 'ur'
+                                  ? 'کمپنی اثاثہ جات'
+                                  : 'Company Assets'
+                                : lang === 'ur'
+                                ? 'سیلری اکاؤنٹ'
+                                : 'Salary Account'}
                             </span>
                           </>
                         ) : (

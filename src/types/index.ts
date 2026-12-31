@@ -10,6 +10,7 @@ export type PageKey =
   | 'cash_management'
   | 'expenses'
   | 'salary_account'
+  | 'company_assets'
   | 'suppliers'
   | 'categories'
   | 'reports'
@@ -273,6 +274,44 @@ export interface Employee {
 
 export type SalaryPaymentSource = 'USER_CASH' | 'COMPANY_CASH';
 
+export type AssetCategory =
+  | 'Machinery'
+  | 'Vehicle'
+  | 'Equipment & Tools'
+  | 'Office / IT'
+  | 'Furniture'
+  | 'Land / Property'
+  | 'Other';
+
+export type AssetStatus = 'active' | 'maintenance' | 'sold' | 'damaged';
+
+export type AssetPaymentSource = 'USER_CASH' | 'COMPANY_CASH' | 'EXISTING';
+
+export interface CompanyAsset {
+  id: string;
+  txNumber: string;
+  companyId: string;
+  name: string;
+  category: AssetCategory;
+  quantity: number;
+  purchaseDate: string;
+  amount: number;
+  paymentSource: AssetPaymentSource;
+  paidByUserId?: string;
+  paymentMethod: string;
+  serialNumber: string;
+  location: string;
+  status: AssetStatus;
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt?: string;
+  isDeleted?: boolean;
+  deletedAt?: string;
+  deletedBy?: string;
+  deleteReason?: string;
+}
+
 export interface SalaryPayment {
   id: string;
   txNumber: string;
@@ -302,6 +341,7 @@ export interface AppState {
   suppliers: Supplier[];
   employees: Employee[];
   salaryPayments: SalaryPayment[];
+  companyAssets?: CompanyAsset[];
   incomes: IncomeEntry[];
   cashTransfers: CashTransfer[];
   expenses: Expense[];
@@ -342,6 +382,7 @@ export interface UserGlobalCashSummary {
   totalSpentExpenses: number;
   totalSpentSupplierPayments: number;
   totalSpentSalaryPayments: number;
+  totalSpentAssetPurchases: number;
   remainingCash: number;
   projectBreakdown: UserProjectBreakdown[];
 }

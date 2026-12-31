@@ -4,6 +4,7 @@ import {
   AuditLog,
   CashTransfer,
   Company,
+  CompanyAsset,
   Employee,
   Expense,
   ExpenseCategory,
@@ -22,6 +23,7 @@ import { dataService, normalizeWorkspaceState, TenantRegistry } from '../service
 import { saasService } from '../services/saasService';
 import { setActiveCurrency } from '../utils/currency';
 import {
+  validateAssetPurchase,
   validateCashTransfer,
   validateExpenseTransaction,
   validateSalaryPayment,
@@ -110,6 +112,9 @@ interface AppContextValue {
   updateEmployee: (id: string, updates: Partial<Employee>) => ActionResult;
   recordSalaryPayment: (data: Omit<SalaryPayment, 'id' | 'txNumber' | 'companyId' | 'createdBy' | 'createdAt'>) => ActionResult;
   softDeleteSalaryPayment: (id: string, reason: string) => ActionResult;
+  createCompanyAsset: (data: Omit<CompanyAsset, 'id' | 'txNumber' | 'companyId' | 'createdBy' | 'createdAt'>) => ActionResult;
+  updateCompanyAsset: (id: string, updates: Partial<CompanyAsset>) => ActionResult;
+  softDeleteCompanyAsset: (id: string, reason: string) => ActionResult;
   createUser: (data: Omit<User, 'id' | 'companyId' | 'createdAt' | 'passwordHash'> & { plainPassword: string }) => Promise<ActionResult>;
   updateUser: (id: string, updates: Partial<User> & { plainPassword?: string }) => Promise<ActionResult>;
   updatePageSecurity: (pageKey: PageKey, isProtected: boolean, newPassword?: string) => Promise<ActionResult>;
@@ -372,6 +377,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       suppliers: [],
       employees: [],
       salaryPayments: [],
+      companyAssets: [],
       incomes: [],
       cashTransfers: [],
       expenses: [],
@@ -1396,6 +1402,188 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true };
   };
 
+  const createCompanyAsset: AppContextValue['createCompanyAsset'] = (data) => {
+    if (!hasPermission(currentUser, 'canRecordExpense')) {
+      return { ok: false, error: 'Permission denied: cannot record company assets.' };
+    }
+    if (!data.name.trim()) return { ok: false, error: 'Asset name is required.' };
+    if (!Number.isFinite(data.quantity) || data.quantity <= 0) {
+      return { ok: false, error: 'Quantity must be at least 1.' };
+    }
+    const effectiveUserId = data.paymentSource === 'USER_CASH' ? data.paidByUserId : undefined;
+    const validation = validateAssetPurchase(state, {
+      amount: data.amount,
+      paymentSource: data.paymentSource,
+      paidByUserId: effectiveUserId,
+      allowNegativeCash: hasPermission(currentUser, 'canAllowNegativeCash'),
+    });
+    if (!validation.valid) {
+      return { ok: false, error: validation.errorMessage };
+    }
+
+    const payerUser = effectiveUserId
+      ? state.users.find((u) => u.id === effectiveUserId)
+      : undefined;
+    const sourceLabel =
+      data.paymentSource === 'USER_CASH'
+        ? `User Cash (${payerUser?.fullName || 'Unknown User'})`
+        : data.paymentSource === 'COMPANY_CASH'
+        ? 'Company Pool Cash'
+        : 'Existing Asset (No Cash Deducted)';
+
+    const id = `ast-${Date.now()}`;
+    setState((prev) => {
+      const nextCounter = prev.txCounter + 1;
+      const txNumber = nextTx('AST', nextCounter);
+      const entry: CompanyAsset = {
+        ...data,
+        name: data.name.trim(),
+        serialNumber: data.serialNumber.trim(),
+        location: data.location.trim(),
+        notes: data.notes.trim(),
+        paidByUserId: effectiveUserId,
+        id,
+        txNumber,
+        companyId: prev.company.id,
+        createdBy: currentUser.id,
+        createdAt: new Date().toISOString(),
+      };
+      return {
+        ...prev,
+        txCounter: nextCounter,
+        companyAssets: [entry, ...(prev.companyAssets || [])],
+        auditLogs: [
+          makeAudit(prev, {
+            actionType: 'CREATE',
+            moduleName: 'Company Assets',
+            recordId: txNumber,
+            summary: `Added asset "${entry.name}" (${entry.category}, Qty ${entry.quantity}) — Rs. ${entry.amount.toLocaleString('en-IN')} via ${sourceLabel}`,
+            previousValues: null,
+            updatedValues: {
+              name: entry.name,
+              category: entry.category,
+              quantity: entry.quantity,
+              amount: entry.amount,
+              paymentSource: entry.paymentSource,
+              paidByUserId: effectiveUserId,
+              status: entry.status,
+            },
+          }),
+          ...prev.auditLogs,
+        ],
+      };
+    });
+    return { ok: true, id };
+  };
+
+  const updateCompanyAsset: AppContextValue['updateCompanyAsset'] = (id, updates) => {
+    if (!hasPermission(currentUser, 'canRecordExpense')) {
+      return { ok: false, error: 'Permission denied: cannot edit company assets.' };
+    }
+    const existing = (state.companyAssets || []).find((a) => a.id === id && !a.isDeleted);
+    if (!existing) return { ok: false, error: 'Asset not found.' };
+
+    const nextName = updates.name !== undefined ? updates.name.trim() : existing.name;
+    if (!nextName) return { ok: false, error: 'Asset name is required.' };
+    const nextQty = updates.quantity !== undefined ? updates.quantity : existing.quantity;
+    if (!Number.isFinite(nextQty) || nextQty <= 0) {
+      return { ok: false, error: 'Quantity must be at least 1.' };
+    }
+    const nextSource = updates.paymentSource ?? existing.paymentSource;
+    const nextAmount = updates.amount !== undefined ? updates.amount : existing.amount;
+    const nextUserId = nextSource === 'USER_CASH' ? (updates.paidByUserId ?? existing.paidByUserId) : undefined;
+
+    const validation = validateAssetPurchase(state, {
+      amount: nextAmount,
+      paymentSource: nextSource,
+      paidByUserId: nextUserId,
+      allowNegativeCash: hasPermission(currentUser, 'canAllowNegativeCash'),
+      editingAssetId: id,
+    });
+    if (!validation.valid) {
+      return { ok: false, error: validation.errorMessage };
+    }
+
+    setState((prev) => ({
+      ...prev,
+      companyAssets: (prev.companyAssets || []).map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              ...updates,
+              name: nextName,
+              quantity: nextQty,
+              amount: nextAmount,
+              paymentSource: nextSource,
+              paidByUserId: nextUserId,
+              serialNumber: updates.serialNumber !== undefined ? updates.serialNumber.trim() : a.serialNumber,
+              location: updates.location !== undefined ? updates.location.trim() : a.location,
+              notes: updates.notes !== undefined ? updates.notes.trim() : a.notes,
+              updatedAt: new Date().toISOString(),
+            }
+          : a
+      ),
+      auditLogs: [
+        makeAudit(prev, {
+          actionType: 'UPDATE',
+          moduleName: 'Company Assets',
+          recordId: existing.txNumber,
+          summary: `Updated asset "${nextName}" (${existing.txNumber})`,
+          previousValues: {
+            name: existing.name,
+            amount: existing.amount,
+            status: existing.status,
+            paymentSource: existing.paymentSource,
+          },
+          updatedValues: {
+            name: nextName,
+            amount: nextAmount,
+            status: updates.status ?? existing.status,
+            paymentSource: nextSource,
+          },
+        }),
+        ...prev.auditLogs,
+      ],
+    }));
+    return { ok: true };
+  };
+
+  const softDeleteCompanyAsset: AppContextValue['softDeleteCompanyAsset'] = (id, reason) => {
+    if (!hasPermission(currentUser, 'canDeleteFinancials')) {
+      return { ok: false, error: 'Permission denied: cannot delete company assets.' };
+    }
+    if (!reason.trim()) return { ok: false, error: 'Deletion reason is mandatory.' };
+    const existing = (state.companyAssets || []).find((a) => a.id === id && !a.isDeleted);
+    if (!existing) return { ok: false, error: 'Asset not found.' };
+    setState((prev) => ({
+      ...prev,
+      companyAssets: (prev.companyAssets || []).map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              isDeleted: true,
+              deletedAt: new Date().toISOString(),
+              deletedBy: currentUser.id,
+              deleteReason: reason,
+            }
+          : a
+      ),
+      auditLogs: [
+        makeAudit(prev, {
+          actionType: 'SOFT_DELETE',
+          moduleName: 'Company Assets',
+          recordId: existing.txNumber,
+          summary: `Soft-deleted asset "${existing.name}" (${existing.txNumber}, Rs. ${existing.amount.toLocaleString('en-IN')})`,
+          previousValues: { name: existing.name, amount: existing.amount, paymentSource: existing.paymentSource },
+          updatedValues: { isDeleted: true },
+          reason,
+        }),
+        ...prev.auditLogs,
+      ],
+    }));
+    return { ok: true };
+  };
+
   const createCategory: AppContextValue['createCategory'] = (data) => {
     if (!hasPermission(currentUser, 'canManageCategories')) {
       return { ok: false, error: 'Permission denied: cannot manage categories.' };
@@ -1639,6 +1827,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateEmployee,
         recordSalaryPayment,
         softDeleteSalaryPayment,
+        createCompanyAsset,
+        updateCompanyAsset,
+        softDeleteCompanyAsset,
         createUser,
         updateUser,
         updatePageSecurity,

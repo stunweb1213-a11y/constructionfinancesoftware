@@ -12,6 +12,7 @@ import { IncomePage } from './pages/IncomePage';
 import { CashManagementPage } from './pages/CashManagementPage';
 import { ExpensesPage } from './pages/ExpensesPage';
 import { SalaryAccountPage } from './pages/SalaryAccountPage';
+import { CompanyAssetsPage } from './pages/CompanyAssetsPage';
 import { SuppliersPage } from './pages/SuppliersPage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { ReportsPage } from './pages/ReportsPage';
@@ -38,6 +39,8 @@ const PageRouter: React.FC = () => {
         return <ExpensesPage />;
       case 'salary_account':
         return <SalaryAccountPage />;
+      case 'company_assets':
+        return <CompanyAssetsPage />;
       case 'suppliers':
         return <SuppliersPage />;
       case 'categories':
